@@ -1,0 +1,238 @@
+{% extends "base.html" %}
+{% block title %}{{ clinic_name }} — Patient Registration{% endblock %}
+
+{% block content %}
+<header class="topbar">
+  <a href="/" class="brand">
+    <span class="brand-mark"><i data-lucide="activity" style="width:18px;height:18px;"></i></span>
+    <span>{{ clinic_name }}</span>
+  </a>
+  <div class="topbar-actions">
+    <select id="theme-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Theme">
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+      <option value="spiderman">Spider-Man</option>
+    </select>
+    <select id="lang-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Language">
+      <option value="en">English</option>
+      <option value="hi">हिन्दी</option>
+      <option value="te">తెలుగు</option>
+      <option value="ta">தமிழ்</option>
+    </select>
+    <a href="{{ display_url }}" class="btn btn-sm" data-i18n="public_display">Waiting Room Display</a>
+    <a href="{{ clinic_portal_url }}" class="btn btn-sm btn-primary" data-i18n="staff_portal">Staff Portal</a>
+  </div>
+</header>
+
+<main class="container">
+  {% if app_mode == 'demo' %}
+  <div class="alert alert-info" style="margin-bottom:16px;">
+    <i data-lucide="info" style="width:18px;height:18px;flex-shrink:0;"></i>
+    <div>
+      <strong>Demo Mode Active:</strong> Running with synthetic clinic data (local JSON adapter) because Firebase credentials are not configured.
+    </div>
+  </div>
+  {% endif %}
+
+  <div id="announcements-bar" style="margin-bottom:16px;"></div>
+
+  <div class="grid-main-side">
+    <!-- Registration Card -->
+    <section class="card" id="reg-card">
+      <div class="card-header">
+        <h1 class="card-title" data-i18n="register_title">Patient Consultation Registration</h1>
+        <span id="crowd-badge" class="badge badge-neutral">Crowd: --</span>
+      </div>
+
+      <form id="register-form">
+        <div class="form-group">
+          <label class="form-label" for="patient_name" data-i18n="patient_name">Patient Full Name</label>
+          <input id="patient_name" name="patient_name" type="text" class="form-control" required placeholder="e.g., Priya Nair">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="mobile" data-i18n="mobile_optional">Mobile Number (Optional, for WhatsApp updates)</label>
+          <input id="mobile" name="mobile" type="tel" class="form-control" placeholder="+91 98765 43210">
+        </div>
+
+        <div class="form-group">
+          <label class="form-label" for="doctor_id" data-i18n="select_doctor">Select Doctor & Department</label>
+          <select id="doctor_id" name="doctor_id" class="form-control" required>
+            <option value="">Loading doctors...</option>
+          </select>
+        </div>
+
+        <div class="form-group">
+          <span class="form-label" data-i18n="visit_type">Visit Type</span>
+          <div class="radio-group">
+            <label class="radio-option">
+              <input type="radio" name="visit_type" value="Walk-in" checked>
+              <span data-i18n="walk_in">Walk-in</span>
+            </label>
+            <label class="radio-option">
+              <input type="radio" name="visit_type" value="Appointment">
+              <span data-i18n="appointment">Appointment</span>
+            </label>
+          </div>
+        </div>
+
+        <button type="submit" id="submit-reg-btn" class="btn btn-primary btn-lg" style="width:100%;" data-i18n="get_token">
+          Generate Queue Token
+        </button>
+      </form>
+
+      <!-- Post-Registration Confirmation -->
+      <div id="token-result" style="display:none; margin-top:18px; border-top:1px solid var(--border); padding-top:16px;">
+        <div id="alt-doctor-alert" class="alert alert-warning" style="display:none; margin-bottom:12px;"></div>
+        <div class="token-hero" style="margin-bottom:14px;">
+          <div>
+            <div style="font-size:12px; opacity:0.85;">TOKEN NUMBER</div>
+            <div id="res-token-num" class="token-hero-num tabular">--</div>
+            <div id="res-doctor" style="font-size:13px; margin-top:4px;">--</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:12px; opacity:0.85;">EST. WAIT</div>
+            <div id="res-wait" style="font-size:22px; font-weight:700;" class="tabular">--</div>
+            <div id="res-ahead" style="font-size:12px; opacity:0.9;">--</div>
+          </div>
+        </div>
+        <div style="display:flex; gap:14px; align-items:center; flex-wrap:wrap;">
+          <img id="res-qr" src="" alt="Token QR Code" style="width:110px;height:110px;border:1px solid var(--border);border-radius:4px;">
+          <div style="flex:1; min-width:200px; display:flex; flex-direction:column; gap:8px;">
+            <a id="res-track-link" href="#" class="btn btn-primary">Open Live Tracking Portal</a>
+            <a id="res-wa-link" href="#" target="_blank" rel="noopener" class="btn">Share / Save via WhatsApp</a>
+            <button type="button" id="new-reg-btn" class="btn btn-sm">Register Another Patient</button>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- Right Column: Doctor Availability & Clinic QR -->
+    <div style="display:flex; flex-direction:column; gap:16px;">
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title" data-i18n="doctor_availability">Doctor Availability</h2>
+          <span id="overview-updated" class="muted tabular">--</span>
+        </div>
+        <div id="doctors-list" style="display:flex; flex-direction:column; gap:10px;">
+          <div class="muted">Loading doctor status...</div>
+        </div>
+      </section>
+
+      <section class="card" style="display:flex; align-items:center; gap:14px;">
+        <img src="/api/qr/clinic" alt="Clinic Registration QR" style="width:92px;height:92px;border:1px solid var(--border);border-radius:4px;">
+        <div>
+          <h3 style="font-size:14px; margin-bottom:4px;" data-i18n="clinic_qr_title">Clinic Reception QR</h3>
+          <p class="muted" style="margin:0;" data-i18n="clinic_qr_desc">Scan with your phone camera to open registration.</p>
+        </div>
+      </section>
+    </div>
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let lastDoctors = [];
+
+  async function loadOverview() {
+    const data = await QS.apiFetch("/api/public/overview");
+    lastDoctors = data.doctors || [];
+
+    // Crowd badge
+    const crowd = data.crowd || { level: "Low", active_waiting: 0 };
+    const cBadge = document.getElementById("crowd-badge");
+    cBadge.textContent = `Crowd: ${crowd.level} (${crowd.active_waiting} active)`;
+    cBadge.className = "badge " + (crowd.level === "Busy" ? "badge-urgent" : crowd.level === "Moderate" ? "badge-warning" : "badge-success");
+
+    // Announcements
+    const annBar = document.getElementById("announcements-bar");
+    if (data.announcements && data.announcements.length) {
+      annBar.innerHTML = data.announcements.slice(0, 2).map(a => `
+        <div class="alert ${a.severity === 'warning' ? 'alert-warning' : 'alert-info'}" style="margin-bottom:8px;">
+          <i data-lucide="megaphone" style="width:16px;height:16px;flex-shrink:0;"></i>
+          <div><strong>${QS.escapeHtml(a.title)}:</strong> ${QS.escapeHtml(a.message)}</div>
+        </div>
+      `).join("");
+    } else {
+      annBar.innerHTML = "";
+    }
+
+    // Doctor select (preserve selected value)
+    const sel = document.getElementById("doctor_id");
+    const prevVal = sel.value;
+    sel.innerHTML = lastDoctors.map(d => {
+      const disabled = d.status === "Offline" ? "disabled" : "";
+      const waitTxt = d.estimated_new_wait !== null ? `~${d.estimated_new_wait} min wait` : "Offline";
+      return `<option value="${d.id}" ${disabled}>${QS.escapeHtml(d.name)} — ${QS.escapeHtml(d.department)} (Room ${QS.escapeHtml(d.room_number)}, ${waitTxt})</option>`;
+    }).join("");
+    if (prevVal) sel.value = prevVal;
+
+    // Doctor cards
+    const list = document.getElementById("doctors-list");
+    list.innerHTML = lastDoctors.map(d => `
+      <div style="border:1px solid var(--border); border-radius:var(--radius); padding:10px 12px; display:flex; justify-content:space-between; align-items:center;">
+        <div>
+          <div style="font-weight:600; color:var(--heading);">${QS.escapeHtml(d.name)}</div>
+          <div class="muted">${QS.escapeHtml(d.department)} · Room ${QS.escapeHtml(d.room_number)} · ${d.waiting_count} waiting</div>
+          ${d.delay_minutes > 0 ? `<div style="color:var(--warning); font-size:12px;">Delayed +${d.delay_minutes} min</div>` : ""}
+        </div>
+        <span class="badge ${QS.statusBadgeClass(d.status)}">${QS.escapeHtml(d.status)}</span>
+      </div>
+    `).join("");
+
+    document.getElementById("overview-updated").textContent = "Updated " + QS.formatTime(data.server_time);
+    if (window.lucide) window.lucide.createIcons();
+  }
+
+  document.getElementById("register-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const btn = document.getElementById("submit-reg-btn");
+    btn.disabled = true;
+    try {
+      const payload = {
+        patient_name: document.getElementById("patient_name").value,
+        mobile: document.getElementById("mobile").value,
+        doctor_id: document.getElementById("doctor_id").value,
+        visit_type: document.querySelector('input[name="visit_type"]:checked').value,
+      };
+      const res = await QS.apiFetch("/api/tokens/register", { method: "POST", body: payload });
+      const t = res.token;
+      document.getElementById("res-token-num").textContent = t.token_number;
+      document.getElementById("res-doctor").textContent = `${res.doctor.name} · Room ${res.doctor.room_number}`;
+      document.getElementById("res-wait").textContent = t.estimated_wait_range;
+      document.getElementById("res-ahead").textContent = `${t.patients_ahead || 0} patients ahead · ${t.status}`;
+      document.getElementById("res-qr").src = res.qr_url;
+      document.getElementById("res-track-link").href = res.tracking_url;
+      document.getElementById("res-wa-link").href = res.whatsapp_link;
+
+      const altBox = document.getElementById("alt-doctor-alert");
+      if (res.recommended_alternative) {
+        const a = res.recommended_alternative;
+        altBox.style.display = "flex";
+        altBox.innerHTML = `<i data-lucide="info" style="width:16px;height:16px;"></i><div><strong>Shorter Wait Available:</strong> ${QS.escapeHtml(a.name)} (${QS.escapeHtml(a.department)}, Room ${QS.escapeHtml(a.room_number)}) has ~${a.estimated_wait_minutes} min wait.</div>`;
+      } else {
+        altBox.style.display = "none";
+      }
+
+      document.getElementById("token-result").style.display = "block";
+      QS.showToast(`Token ${t.token_number} generated.`);
+      loadOverview();
+    } catch (err) {
+      QS.showToast(err.message, true);
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
+  document.getElementById("new-reg-btn").addEventListener("click", () => {
+    document.getElementById("register-form").reset();
+    document.getElementById("token-result").style.display = "none";
+  });
+
+  QS.startSmartPolling(loadOverview, 8000);
+})();
+</script>
+{% endblock %}

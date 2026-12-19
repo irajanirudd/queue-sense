@@ -1,0 +1,102 @@
+{% extends "base.html" %}
+{% block title %}Staff Login — {{ clinic_name }}{% endblock %}
+
+{% block content %}
+<header class="topbar">
+  <a href="/" class="brand">
+    <span class="brand-mark"><i data-lucide="activity" style="width:18px;height:18px;"></i></span>
+    <span>{{ clinic_name }}</span>
+  </a>
+  <div class="topbar-actions">
+    <select id="theme-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Theme">
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+      <option value="spiderman">Spider-Man</option>
+    </select>
+    <a href="{{ patient_portal_url }}" class="btn btn-sm">Patient Portal</a>
+  </div>
+</header>
+
+<main class="container-narrow" style="margin-top:32px;">
+  <div class="card">
+    <div class="card-header">
+      <h1 class="card-title">Clinic Staff & Admin Sign In</h1>
+      <span class="badge {{ 'badge-info' if app_mode == 'demo' else 'badge-success' }}">
+        {{ 'Demo Mode' if app_mode == 'demo' else 'Firebase Auth' }}
+      </span>
+    </div>
+
+    {% if app_mode == 'firebase' %}
+    <form id="firebase-login-form">
+      <div class="form-group">
+        <label class="form-label" for="email">Staff Email</label>
+        <input id="email" type="email" class="form-control" required placeholder="staff@clinic.org">
+      </div>
+      <div class="form-group">
+        <label class="form-label" for="password">Password</label>
+        <input id="password" type="password" class="form-control" required>
+      </div>
+      <button type="submit" class="btn btn-primary btn-lg" style="width:100%;">Sign In with Firebase</button>
+    </form>
+    {% else %}
+    <div class="alert alert-info" style="margin-bottom:16px;">
+      <i data-lucide="shield-alert" style="width:18px;height:18px;flex-shrink:0;"></i>
+      <div>
+        <strong>Demo Authentication Only:</strong> Firebase credentials are not configured. Use one of the demo roles below (disabled in production Firebase mode).
+      </div>
+    </div>
+
+    <div style="display:flex; flex-direction:column; gap:10px;">
+      <button type="button" class="btn btn-primary btn-lg demo-login-btn" data-role="admin">
+        Sign In as Clinic Director (Admin) — Dr. Kavita Menon
+      </button>
+      <button type="button" class="btn btn-lg demo-login-btn" data-role="clinical_staff">
+        Sign In as Triage Nurse (Clinical Staff) — Ananya Iyer
+      </button>
+      <button type="button" class="btn btn-lg demo-login-btn" data-role="staff">
+        Sign In as Front Desk (Staff) — Rohan Deshmukh
+      </button>
+    </div>
+    {% endif %}
+  </div>
+</main>
+{% endblock %}
+
+{% block scripts %}
+{% if app_mode == 'firebase' and firebase_web_config.apiKey %}
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-app-compat.js"></script>
+<script src="https://www.gstatic.com/firebasejs/10.12.0/firebase-auth-compat.js"></script>
+<script>
+(function () {
+  firebase.initializeApp({{ firebase_web_config | tojson }});
+  document.getElementById("firebase-login-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const email = document.getElementById("email").value;
+      const password = document.getElementById("password").value;
+      const cred = await firebase.auth().signInWithEmailAndPassword(email, password);
+      const idToken = await cred.user.getIdToken();
+      await QS.apiFetch("/api/auth/firebase", { method: "POST", body: { idToken } });
+      window.location.href = "/staff";
+    } catch (err) {
+      QS.showToast(err.message, true);
+    }
+  });
+})();
+</script>
+{% else %}
+<script>
+document.querySelectorAll(".demo-login-btn").forEach((btn) => {
+  btn.addEventListener("click", async () => {
+    try {
+      await QS.apiFetch("/api/auth/demo", { method: "POST", body: { role: btn.dataset.role } });
+      window.location.href = "/staff";
+    } catch (err) {
+      QS.showToast(err.message, true);
+    }
+  });
+});
+</script>
+{% endif %}
+{% endblock %}

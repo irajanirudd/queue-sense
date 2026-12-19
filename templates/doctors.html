@@ -1,0 +1,218 @@
+{% extends "base.html" %}
+{% block title %}Doctors & Settings — {{ clinic_name }}{% endblock %}
+
+{% block content %}
+<div class="app-shell">
+  {% include "_staff_nav.html" %}
+
+  <div class="main-area">
+    <header class="topbar">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span style="font-weight:600; color:var(--heading);">Doctors & Clinic Settings</span>
+        <span class="badge badge-info">{{ app_mode }}</span>
+      </div>
+      <div class="topbar-actions">
+        <select id="theme-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="spiderman">Spider-Man</option>
+        </select>
+        <a href="/staff" class="btn btn-sm">Back to Queue</a>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <h2 class="card-title">Doctors & Availability</h2>
+        </div>
+        <div id="doctors-grid" class="grid-3"></div>
+      </section>
+
+      <section class="card" style="margin-bottom:18px;">
+        <div class="card-header">
+          <h2 class="card-title">Add New Doctor</h2>
+          <span class="muted">Creates an independent queue and token prefix</span>
+        </div>
+        <form id="add-doctor-form" style="display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:12px; align-items:end;">
+          <div>
+            <label class="form-label" for="doc-name">Doctor Name</label>
+            <input id="doc-name" type="text" class="form-control" required placeholder="e.g., Dr. Vikram Bose">
+          </div>
+          <div>
+            <label class="form-label" for="doc-dept">Department</label>
+            <input id="doc-dept" type="text" class="form-control" required placeholder="e.g., Cardiology">
+          </div>
+          <div>
+            <label class="form-label" for="doc-prefix">Token Prefix (2-5 chars)</label>
+            <input id="doc-prefix" type="text" class="form-control" required maxlength="5" placeholder="e.g., CAR" style="text-transform:uppercase;">
+          </div>
+          <div>
+            <label class="form-label" for="doc-room">Room Number</label>
+            <input id="doc-room" type="text" class="form-control" required placeholder="e.g., 202">
+          </div>
+          <div>
+            <label class="form-label" for="doc-avg">Avg Duration (min)</label>
+            <input id="doc-avg" type="number" min="3" max="120" value="12" class="form-control" required>
+          </div>
+          <div>
+            <button type="submit" class="btn btn-primary" style="width:100%;">Add Doctor</button>
+          </div>
+        </form>
+      </section>
+
+      <div class="grid-2">
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Publish Clinic Announcement</h2>
+          </div>
+          <form id="ann-form">
+            <div class="form-group">
+              <label class="form-label">Title</label>
+              <input id="ann-title" type="text" class="form-control" required placeholder="e.g., Schedule Update">
+            </div>
+            <div class="form-group">
+              <label class="form-label">Message</label>
+              <textarea id="ann-msg" class="form-control" rows="3" required placeholder="Announcement visible on Patient Portal & TV Display"></textarea>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Severity</label>
+              <select id="ann-sev" class="form-control">
+                <option value="info">Info</option>
+                <option value="warning">Warning / Delay</option>
+              </select>
+            </div>
+            <button type="submit" class="btn btn-primary">Publish Announcement</button>
+          </form>
+        </section>
+
+        <section class="card" id="settings-section">
+          <div class="card-header">
+            <h2 class="card-title">Clinic & Notification Settings</h2>
+          </div>
+          <form id="settings-form">
+            <div class="form-group">
+              <label class="form-label">Clinic Name</label>
+              <input id="set-name" type="text" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">No-Show Grace Period (seconds)</label>
+              <input id="set-grace" type="number" min="30" class="form-control" required>
+            </div>
+            <div class="form-group">
+              <label class="form-label">Alternative Doctor Suggestion Threshold (min)</label>
+              <input id="set-alt" type="number" min="10" class="form-control" required>
+            </div>
+            <button type="submit" class="btn btn-primary">Save Settings (Admin)</button>
+          </form>
+          <div id="notif-status" class="muted" style="margin-top:14px; border-top:1px solid var(--border); padding-top:10px;"></div>
+        </section>
+      </div>
+    </main>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  async function loadDoctorsAndSettings() {
+    const data = await QS.apiFetch("/api/staff/dashboard");
+    const grid = document.getElementById("doctors-grid");
+    grid.innerHTML = data.doctors.map(d => `
+      <div style="border:1px solid var(--border); border-radius:var(--radius); padding:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:start; margin-bottom:8px;">
+          <div>
+            <div style="font-weight:600; color:var(--heading);">${QS.escapeHtml(d.name)}</div>
+            <div class="muted">${QS.escapeHtml(d.department)} · Room ${QS.escapeHtml(d.room_number)}</div>
+          </div>
+          <span class="badge ${QS.statusBadgeClass(d.status)}">${QS.escapeHtml(d.status)}</span>
+        </div>
+        <div class="muted" style="margin-bottom:10px;">Avg Consult: ${d.avg_duration_minutes}m · Delay: +${d.delay_minutes || 0}m</div>
+        <div style="display:flex; gap:6px; flex-wrap:wrap;">
+          <select class="form-control" style="padding:5px 8px; font-size:12px;" onchange="updateDocStatus('${d.id}', this.value)">
+            <option value="Available" ${d.status === 'Available' ? 'selected' : ''}>Available</option>
+            <option value="Consulting" ${d.status === 'Consulting' ? 'selected' : ''}>Consulting</option>
+            <option value="On Break" ${d.status === 'On Break' ? 'selected' : ''}>On Break</option>
+            <option value="Offline" ${d.status === 'Offline' ? 'selected' : ''}>Offline</option>
+          </select>
+        </div>
+      </div>
+    `).join("");
+
+    const s = data.settings || {};
+    document.getElementById("set-name").value = s.clinic_name || "";
+    document.getElementById("set-grace").value = s.grace_period_seconds || 120;
+    document.getElementById("set-alt").value = s.high_wait_threshold_minutes || 25;
+
+    const n = data.notifications || {};
+    document.getElementById("notif-status").innerHTML = `
+      <strong>Notification Channels:</strong> In-App (Active) · Browser Push (Active) · WhatsApp Click-to-Chat (Active) ·
+      SMS Hook (${n.sms_automation_configured ? 'Configured' : 'Not Configured'}) ·
+      WhatsApp API Hook (${n.whatsapp_automation_configured ? 'Configured' : 'Not Configured'})
+    `;
+  }
+
+  window.updateDocStatus = async function (docId, status) {
+    try {
+      await QS.apiFetch(`/api/staff/doctors/${docId}/status`, { method: "POST", body: { status } });
+      QS.showToast("Doctor status updated.");
+      loadDoctorsAndSettings();
+    } catch (e) { QS.showToast(e.message, true); }
+  };
+
+  document.getElementById("add-doctor-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await QS.apiFetch("/api/staff/doctors", {
+        method: "POST",
+        body: {
+          name: document.getElementById("doc-name").value,
+          department: document.getElementById("doc-dept").value,
+          prefix: document.getElementById("doc-prefix").value,
+          room_number: document.getElementById("doc-room").value,
+          avg_duration_minutes: Number(document.getElementById("doc-avg").value),
+        },
+      });
+      document.getElementById("add-doctor-form").reset();
+      QS.showToast(`Added ${res.doctor.name} (${res.doctor.prefix}).`);
+      loadDoctorsAndSettings();
+    } catch (err) { QS.showToast(err.message, true); }
+  });
+
+  document.getElementById("ann-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await QS.apiFetch("/api/staff/announcements", {
+        method: "POST",
+        body: {
+          title: document.getElementById("ann-title").value,
+          message: document.getElementById("ann-msg").value,
+          severity: document.getElementById("ann-sev").value,
+        },
+      });
+      document.getElementById("ann-form").reset();
+      QS.showToast("Announcement published.");
+    } catch (err) { QS.showToast(err.message, true); }
+  });
+
+  document.getElementById("settings-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      await QS.apiFetch("/api/staff/settings", {
+        method: "POST",
+        body: {
+          clinic_name: document.getElementById("set-name").value,
+          grace_period_seconds: Number(document.getElementById("set-grace").value),
+          high_wait_threshold_minutes: Number(document.getElementById("set-alt").value),
+        },
+      });
+      QS.showToast("Settings saved.");
+    } catch (err) { QS.showToast(err.message, true); }
+  });
+
+  loadDoctorsAndSettings();
+})();
+</script>
+{% endblock %}

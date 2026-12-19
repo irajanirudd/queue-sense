@@ -1,0 +1,35 @@
+<aside class="sidebar" id="staff-sidebar">
+  <div class="sidebar-brand">
+    <i data-lucide="activity" style="width:18px;height:18px;"></i>
+    <span>QueueSense Ops</span>
+  </div>
+  <nav class="sidebar-nav" aria-label="Staff Navigation">
+    <a href="/staff" class="nav-item {{ 'active' if active_nav == 'overview' else '' }}">
+      <i data-lucide="layout-dashboard" style="width:16px;height:16px;"></i> Overview
+    </a>
+    <a href="/staff#queue-section" class="nav-item">
+      <i data-lucide="list-ordered" style="width:16px;height:16px;"></i> Live Queue
+    </a>
+    <a href="/doctors" class="nav-item {{ 'active' if active_nav == 'doctors' else '' }}">
+      <i data-lucide="stethoscope" style="width:16px;height:16px;"></i> Doctors
+    </a>
+    <a href="/analytics" class="nav-item {{ 'active' if active_nav == 'analytics' else '' }}">
+      <i data-lucide="bar-chart-3" style="width:16px;height:16px;"></i> Analytics
+    </a>
+    <a href="/doctors#settings-section" class="nav-item">
+      <i data-lucide="settings" style="width:16px;height:16px;"></i> Settings
+    </a>
+    <div style="margin-top:12px; border-top:1px solid rgba(255,255,255,0.12); padding-top:12px;">
+      <a href="{{ patient_portal_url }}" target="_blank" class="nav-item">
+        <i data-lucide="user-plus" style="width:16px;height:16px;"></i> Patient Portal
+      </a>
+      <a href="{{ display_url }}" target="_blank" class="nav-item">
+        <i data-lucide="monitor" style="width:16px;height:16px;"></i> TV Display
+      </a>
+    </div>
+  </nav>
+  <div class="sidebar-footer">
+    <div style="font-weight:600; color:#FFFFFF;">{{ current_user.name if current_user else 'Staff' }}</div>
+    <div>{{ current_user.title if current_user else '' }} ({{ current_user.role if current_user else '' }})</div>
+  </div>
+</aside>

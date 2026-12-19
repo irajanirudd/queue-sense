@@ -1,0 +1,184 @@
+{% extends "base.html" %}
+{% block title %}Analytics — {{ clinic_name }}{% endblock %}
+
+{% block head_extra %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.3/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="app-shell">
+  {% include "_staff_nav.html" %}
+
+  <div class="main-area">
+    <header class="topbar">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <span style="font-weight:600; color:var(--heading);">Clinic Operations Analytics</span>
+        <span id="ml-status-badge" class="badge badge-info">ML Model: --</span>
+      </div>
+      <div class="topbar-actions">
+        <select id="theme-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="spiderman">Spider-Man</option>
+        </select>
+        <input id="a-start" type="date" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;">
+        <input id="a-end" type="date" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;">
+        <button id="a-filter-btn" type="button" class="btn btn-sm btn-primary">Apply Filter</button>
+        <a href="/api/staff/analytics/csv" class="btn btn-sm">Export CSV</a>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <section class="metrics-grid">
+        <div class="metric-card">
+          <div class="metric-label">Completed Consults</div>
+          <div id="a-completed" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Avg Waiting Time</div>
+          <div id="a-avg-wait" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Avg Consult Duration</div>
+          <div id="a-avg-dur" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Peak Clinic Hour</div>
+          <div id="a-peak" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">No-Show Rate</div>
+          <div id="a-noshow" class="metric-value">--</div>
+        </div>
+      </section>
+
+      <div id="synth-note" class="alert alert-info" style="margin-bottom:16px; display:none;"></div>
+
+      <div class="grid-2" style="margin-bottom:16px;">
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Hourly Patient Arrivals</h2></div>
+          <canvas id="chart-hourly" height="190"></canvas>
+        </section>
+        <section class="card">
+          <div class="card-header"><h2 class="card-title">Doctor-Wise Consultation Distribution</h2></div>
+          <canvas id="chart-doctors" height="190"></canvas>
+        </section>
+      </div>
+
+      <section class="card">
+        <div class="card-header">
+          <h2 class="card-title">Estimated vs Actual Waiting Times (Recent Consultations)</h2>
+          <span id="ml-mae-text" class="muted">--</span>
+        </div>
+        <canvas id="chart-wait-compare" height="110"></canvas>
+      </section>
+    </main>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let charts = {};
+
+  function destroyChart(id) {
+    if (charts[id]) {
+      charts[id].destroy();
+      delete charts[id];
+    }
+  }
+
+  async function loadAnalytics() {
+    const start = document.getElementById("a-start").value;
+    const end = document.getElementById("a-end").value;
+    const params = new URLSearchParams();
+    if (start) params.set("start_date", start);
+    if (end) params.set("end_date", end);
+
+    const data = await QS.apiFetch(`/api/staff/analytics?${params.toString()}`);
+    const s = data.summary;
+    document.getElementById("a-completed").textContent = s.completed_consultations;
+    document.getElementById("a-avg-wait").textContent = `${s.avg_wait_minutes}m`;
+    document.getElementById("a-avg-dur").textContent = `${s.avg_duration_minutes}m`;
+    document.getElementById("a-peak").textContent = s.peak_hour;
+    document.getElementById("a-noshow").textContent = `${s.no_show_percentage}%`;
+
+    const ml = data.ml;
+    document.getElementById("ml-status-badge").textContent = ml.model_status === "trained"
+      ? `RandomForest (n=${ml.sample_count})`
+      : `Cold-Start Fallback (n=${ml.sample_count})`;
+    document.getElementById("ml-mae-text").textContent = ml.mae_minutes !== null
+      ? `Held-out Test MAE: ${ml.mae_minutes} min`
+      : "Held-out MAE requires >= 20 samples";
+
+    const synthEl = document.getElementById("synth-note");
+    if (s.synthetic_records > 0) {
+      synthEl.style.display = "flex";
+      synthEl.textContent = `Includes ${s.synthetic_records} synthetic historical consultation records seeded for demonstration.`;
+    } else {
+      synthEl.style.display = "none";
+    }
+
+    destroyChart("hourly");
+    charts.hourly = new Chart(document.getElementById("chart-hourly"), {
+      type: "bar",
+      data: {
+        labels: data.hourly_arrivals.labels,
+        datasets: [{
+          label: "Consultations",
+          data: data.hourly_arrivals.values,
+          backgroundColor: "#173E46",
+          borderRadius: 4,
+        }],
+      },
+      options: { plugins: { legend: { display: false } }, scales: { y: { beginAtZero: true, ticks: { precision: 0 } } } },
+    });
+
+    destroyChart("doctors");
+    charts.doctors = new Chart(document.getElementById("chart-doctors"), {
+      type: "bar",
+      data: {
+        labels: data.doctor_distribution.labels,
+        datasets: [{
+          label: "Consultations",
+          data: data.doctor_distribution.values,
+          backgroundColor: ["#173E46", "#39765A", "#B98536"],
+          borderRadius: 4,
+        }],
+      },
+      options: { indexAxis: "y", plugins: { legend: { display: false } }, scales: { x: { beginAtZero: true, ticks: { precision: 0 } } } },
+    });
+
+    destroyChart("compare");
+    charts.compare = new Chart(document.getElementById("chart-wait-compare"), {
+      type: "line",
+      data: {
+        labels: data.est_vs_actual.map(r => r.label),
+        datasets: [
+          {
+            label: "Estimated Wait (min)",
+            data: data.est_vs_actual.map(r => r.estimated),
+            borderColor: "#173E46",
+            backgroundColor: "rgba(23,62,70,0.08)",
+            tension: 0.25,
+          },
+          {
+            label: "Actual Wait (min)",
+            data: data.est_vs_actual.map(r => r.actual),
+            borderColor: "#B98536",
+            backgroundColor: "rgba(185,133,54,0.08)",
+            tension: 0.25,
+          },
+        ],
+      },
+      options: { scales: { y: { beginAtZero: true } } },
+    });
+  }
+
+  document.getElementById("a-filter-btn").addEventListener("click", loadAnalytics);
+  loadAnalytics();
+})();
+</script>
+{% endblock %}

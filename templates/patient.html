@@ -1,0 +1,260 @@
+{% extends "base.html" %}
+{% block title %}Track Token — {{ clinic_name }}{% endblock %}
+
+{% block content %}
+<header class="topbar">
+  <a href="/" class="brand">
+    <span class="brand-mark"><i data-lucide="activity" style="width:18px;height:18px;"></i></span>
+    <span>{{ clinic_name }}</span>
+  </a>
+  <div class="topbar-actions">
+    <select id="theme-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Theme">
+      <option value="system">System</option>
+      <option value="light">Light</option>
+      <option value="dark">Dark</option>
+      <option value="spiderman">Spider-Man</option>
+    </select>
+    <select id="lang-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Language">
+      <option value="en">English</option>
+      <option value="hi">हिन्दी</option>
+      <option value="te">తెలుగు</option>
+      <option value="ta">தமிழ்</option>
+    </select>
+  </div>
+</header>
+
+<main class="container-narrow">
+  {% if not_found %}
+  <div class="card" style="text-align:center; padding:32px;">
+    <h2 style="margin-bottom:8px;">Token Not Found</h2>
+    <p class="muted" style="margin-bottom:16px;">The tracking link is invalid or expired.</p>
+    <a href="/" class="btn btn-primary">Register New Token</a>
+  </div>
+  {% else %}
+
+  <!-- Prominent Turn / Call Alert -->
+  <div id="turn-banner" class="alert alert-warning" style="display:none; margin-bottom:14px; font-weight:600;"></div>
+
+  <!-- Top Hero: Token Number & Estimated Waiting Time -->
+  <section class="token-hero" style="margin-bottom:14px;">
+    <div>
+      <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.06em; opacity:0.85;" data-i18n="token_number">Token Number</div>
+      <div id="p-token" class="token-hero-num tabular">--</div>
+      <div id="p-name" style="font-size:13px; opacity:0.9; margin-top:2px;">--</div>
+    </div>
+    <div style="text-align:right;">
+      <div style="font-size:11px; text-transform:uppercase; letter-spacing:0.06em; opacity:0.85;" data-i18n="est_wait_time">Estimated Waiting Time</div>
+      <div id="p-wait" style="font-size:24px; font-weight:700;" class="tabular">--</div>
+      <div id="p-pred-time" style="font-size:11px; opacity:0.8;" class="tabular">--</div>
+    </div>
+  </section>
+
+  <!-- Status, Patients Ahead & Doctor Info -->
+  <section class="card" style="margin-bottom:14px;">
+    <div style="display:grid; grid-template-columns:1fr 1fr; gap:12px; margin-bottom:14px;">
+      <div>
+        <div class="muted" data-i18n="current_status">Current Status</div>
+        <div style="margin-top:4px;"><span id="p-status-badge" class="badge badge-neutral">--</span></div>
+      </div>
+      <div>
+        <div class="muted" data-i18n="patients_ahead">Patients Ahead</div>
+        <div id="p-ahead" style="font-size:20px; font-weight:700;" class="tabular">--</div>
+      </div>
+    </div>
+
+    <div style="border-top:1px solid var(--border); padding-top:12px; margin-bottom:14px;">
+      <div class="muted" data-i18n="doctor_room">Doctor & Room</div>
+      <div id="p-doctor" style="font-weight:600; color:var(--heading); margin-top:2px;">--</div>
+      <div id="p-doc-status" class="muted" style="margin-top:2px;">--</div>
+    </div>
+
+    <!-- Queue Progress Indicator -->
+    <div style="border-top:1px solid var(--border); padding-top:12px;">
+      <div class="muted" data-i18n="queue_progress">Queue Progress</div>
+      <div class="progress-track" id="progress-track">
+        <div class="progress-step" data-step="Registered"><div class="progress-bar"></div>Registered</div>
+        <div class="progress-step" data-step="Checked In"><div class="progress-bar"></div>Checked In</div>
+        <div class="progress-step" data-step="Waiting"><div class="progress-bar"></div>Waiting</div>
+        <div class="progress-step" data-step="Called"><div class="progress-bar"></div>Called</div>
+        <div class="progress-step" data-step="In Consultation"><div class="progress-bar"></div>Consult</div>
+        <div class="progress-step" data-step="Completed"><div class="progress-bar"></div>Done</div>
+      </div>
+    </div>
+
+    <div id="p-wait-reason" class="muted" style="margin-top:12px; font-style:italic;"></div>
+  </section>
+
+  <!-- Required Action Card -->
+  <section class="card" style="margin-bottom:14px;">
+    <div class="card-header" style="margin-bottom:10px;">
+      <h2 class="card-title" data-i18n="required_action">Next Required Action</h2>
+      <span id="grace-countdown" class="badge badge-warning tabular" style="display:none;">--</span>
+    </div>
+    <div id="action-buttons" style="display:flex; flex-direction:column; gap:10px;">
+      <button id="btn-checkin" type="button" class="btn btn-primary btn-lg" style="display:none;" data-i18n="check_in_now">Check In Now</button>
+      <button id="btn-rejoin" type="button" class="btn btn-warning btn-lg" style="display:none;" data-i18n="request_rejoin">Request to Rejoin Queue</button>
+      <div style="display:flex; gap:8px; flex-wrap:wrap;">
+        <button id="btn-notify" type="button" class="btn" style="flex:1;" data-i18n="enable_notifications">Enable Turn Alerts</button>
+        <a id="btn-wa" href="#" target="_blank" rel="noopener" class="btn" style="flex:1;" data-i18n="whatsapp_updates">Open WhatsApp Status</a>
+      </div>
+      <button id="btn-cancel" type="button" class="btn btn-sm" style="color:var(--urgent);" data-i18n="cancel_token">Cancel Token</button>
+    </div>
+  </section>
+
+  <!-- QR Code & Announcements -->
+  <section class="card" style="margin-bottom:14px; display:flex; align-items:center; gap:16px;">
+    <img id="p-qr" src="/api/qr/token/{{ tracking_id }}" alt="Check-in QR" style="width:100px;height:100px;border:1px solid var(--border);border-radius:4px;">
+    <div>
+      <h3 style="font-size:14px; margin-bottom:4px;" data-i18n="your_qr">Check-In QR Code</h3>
+      <p class="muted" style="margin:0;">Show this QR code to reception staff to confirm your arrival.</p>
+    </div>
+  </section>
+
+  <section class="card" id="p-ann-card" style="display:none;">
+    <h3 class="card-title" style="margin-bottom:8px;" data-i18n="announcements">Clinic Announcements</h3>
+    <div id="p-announcements" style="display:flex; flex-direction:column; gap:8px;"></div>
+  </section>
+
+  <div class="muted" style="text-align:center; margin-top:12px;">
+    <span data-i18n="last_updated">Last updated</span>: <span id="p-last-updated" class="tabular">--</span>
+  </div>
+  {% endif %}
+</main>
+{% endblock %}
+
+{% block scripts %}
+{% if not not_found %}
+<script>
+(function () {
+  const trackingId = "{{ tracking_id }}";
+  let lastStatus = null;
+  let graceExpiresAt = null;
+
+  const STEPS = ["Registered", "Checked In", "Waiting", "Called", "In Consultation", "Completed"];
+
+  function updateProgress(status) {
+    const idx = status === "Waiting" ? 2 : STEPS.indexOf(status);
+    document.querySelectorAll("#progress-track .progress-step").forEach((el, i) => {
+      el.classList.remove("done", "current");
+      if (idx >= 0) {
+        if (i < idx) el.classList.add("done");
+        else if (i === idx) el.classList.add("current");
+      }
+    });
+  }
+
+  function updateGraceTimer() {
+    const badge = document.getElementById("grace-countdown");
+    if (!graceExpiresAt) {
+      badge.style.display = "none";
+      return;
+    }
+    const diff = Math.max(0, Math.floor((new Date(graceExpiresAt) - new Date()) / 1000));
+    badge.style.display = "inline-flex";
+    const mins = Math.floor(diff / 60);
+    const secs = diff % 60;
+    badge.textContent = `Grace period: ${mins}:${secs.toString().padStart(2, "0")}`;
+  }
+  setInterval(updateGraceTimer, 1000);
+
+  async function refresh() {
+    const data = await QS.apiFetch(`/api/tokens/track/${trackingId}`);
+    const t = data.token;
+    const d = data.doctor;
+
+    document.getElementById("p-token").textContent = t.token_number;
+    document.getElementById("p-name").textContent = t.patient_name;
+    document.getElementById("p-wait").textContent = t.estimated_wait_range || `${t.estimated_wait_minutes} min`;
+    document.getElementById("p-pred-time").textContent = "Updated " + QS.formatTime(t.prediction_updated_at);
+    document.getElementById("p-ahead").textContent = t.patients_ahead ?? 0;
+
+    const sBadge = document.getElementById("p-status-badge");
+    sBadge.textContent = t.status;
+    sBadge.className = "badge " + QS.statusBadgeClass(t.status);
+
+    document.getElementById("p-doctor").textContent = `${d.name} · ${d.department} (Room ${d.room_number})`;
+    document.getElementById("p-doc-status").textContent = `Doctor Status: ${d.status}` + (d.delay_minutes > 0 ? ` · Delayed +${d.delay_minutes} min` : "");
+    document.getElementById("p-wait-reason").textContent = t.wait_change_reason ? `Update note: ${t.wait_change_reason}` : "";
+    document.getElementById("btn-wa").href = data.whatsapp_link;
+    document.getElementById("p-last-updated").textContent = QS.formatTime(data.server_time);
+
+    graceExpiresAt = t.status === "Called" ? t.grace_expires_at : null;
+    updateGraceTimer();
+    updateProgress(t.status);
+
+    // Turn alert banner & browser notification
+    const banner = document.getElementById("turn-banner");
+    if (t.status === "Called") {
+      banner.style.display = "flex";
+      banner.className = "alert alert-urgent";
+      banner.textContent = QS.t("called_alert", "Your token has been called! Please enter the consultation room now.");
+      if (lastStatus && lastStatus !== "Called") {
+        QS.sendBrowserNotification(`Token ${t.token_number} Called`, `Proceed to Room ${d.room_number}`);
+      }
+    } else if (t.status === "Waiting" && Number(t.patients_ahead) === 0) {
+      banner.style.display = "flex";
+      banner.className = "alert alert-warning";
+      banner.textContent = QS.t("next_in_line_alert", "You are next in line. Please proceed near the consultation room.");
+    } else if (t.status === "No Show") {
+      banner.style.display = "flex";
+      banner.className = "alert alert-urgent";
+      banner.textContent = "You were marked as No Show. You can request to rejoin the queue below.";
+    } else {
+      banner.style.display = "none";
+    }
+    lastStatus = t.status;
+
+    // Action buttons visibility
+    document.getElementById("btn-checkin").style.display = t.status === "Registered" ? "inline-flex" : "none";
+    document.getElementById("btn-rejoin").style.display = t.status === "No Show" ? "inline-flex" : "none";
+    document.getElementById("btn-cancel").style.display = ["Registered", "Checked In", "Waiting", "Called", "Rejoin Requested"].includes(t.status) ? "inline-flex" : "none";
+
+    // Announcements
+    const annCard = document.getElementById("p-ann-card");
+    if (data.announcements && data.announcements.length) {
+      annCard.style.display = "block";
+      document.getElementById("p-announcements").innerHTML = data.announcements.map(a => `
+        <div class="alert ${a.severity === 'warning' ? 'alert-warning' : 'alert-info'}">
+          <div><strong>${QS.escapeHtml(a.title)}:</strong> ${QS.escapeHtml(a.message)}</div>
+        </div>
+      `).join("");
+    } else {
+      annCard.style.display = "none";
+    }
+  }
+
+  document.getElementById("btn-checkin").addEventListener("click", async () => {
+    try {
+      await QS.apiFetch(`/api/tokens/track/${trackingId}/check-in`, { method: "POST" });
+      QS.showToast("Checked in successfully.");
+      refresh();
+    } catch (e) { QS.showToast(e.message, true); }
+  });
+
+  document.getElementById("btn-rejoin").addEventListener("click", async () => {
+    try {
+      await QS.apiFetch(`/api/tokens/track/${trackingId}/rejoin`, { method: "POST" });
+      QS.showToast("Rejoin request submitted to staff.");
+      refresh();
+    } catch (e) { QS.showToast(e.message, true); }
+  });
+
+  document.getElementById("btn-cancel").addEventListener("click", async () => {
+    const ok = await QS.confirmAction("Cancel Token", "Are you sure you want to cancel your queue token?");
+    if (!ok) return;
+    try {
+      await QS.apiFetch(`/api/tokens/track/${trackingId}/cancel`, { method: "POST" });
+      QS.showToast("Token cancelled.");
+      refresh();
+    } catch (e) { QS.showToast(e.message, true); }
+  });
+
+  document.getElementById("btn-notify").addEventListener("click", () => {
+    QS.requestBrowserNotifications();
+  });
+
+  QS.startSmartPolling(refresh, 5000);
+})();
+</script>
+{% endif %}
+{% endblock %}

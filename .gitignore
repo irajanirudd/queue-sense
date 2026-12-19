@@ -1,0 +1,10 @@
+__pycache__/
+*.py[cod]
+*$py.class
+.env
+serviceAccountKey.json
+*firebase-adminsdk*.json
+demo_db.json
+.venv/
+venv/
+.pytest_cache/

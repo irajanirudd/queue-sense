@@ -1,0 +1,111 @@
+{% extends "base.html" %}
+{% block title %}Waiting Room Display — {{ clinic_name }}{% endblock %}
+{% block body_class %}display-body{% endblock %}
+
+{% block content %}
+<header class="display-header">
+  <div style="display:flex; align-items:center; gap:12px;">
+    <span class="brand-mark"><i data-lucide="monitor" style="width:18px;height:18px;"></i></span>
+    <div>
+      <div style="font-size:20px; font-weight:700; color:#FFFFFF;">{{ clinic_name }}</div>
+      <div style="font-size:12px; color:#9FB3BA;" data-i18n="public_display">Waiting Room Display</div>
+    </div>
+  </div>
+  <div style="display:flex; align-items:center; gap:16px;">
+    <select id="lang-selector" class="form-control" style="width:auto; background:#1B2D34; color:#FFFFFF; border-color:#2C434C;">
+      <option value="en">English</option>
+      <option value="hi">हिन्दी</option>
+      <option value="te">తెలుగు</option>
+      <option value="ta">தமிழ்</option>
+    </select>
+    <div style="text-align:right;">
+      <div id="tv-clock" class="tabular" style="font-size:22px; font-weight:700; color:#FFFFFF;">--:--</div>
+      <div id="tv-crowd" style="font-size:12px; color:#9FB3BA;">Crowd: --</div>
+    </div>
+  </div>
+</header>
+
+<main class="display-grid">
+  <!-- Now Serving -->
+  <section class="display-card">
+    <h2 style="font-size:16px; text-transform:uppercase; letter-spacing:0.06em; color:#9FB3BA; margin-bottom:16px;" data-i18n="now_serving">Now Serving</h2>
+    <div id="tv-now-serving" style="display:flex; flex-direction:column; gap:12px;">
+      <div style="color:#9FB3BA;">Loading...</div>
+    </div>
+
+    <div style="margin-top:24px; border-top:1px solid #2C434C; padding-top:16px;">
+      <h3 style="font-size:14px; text-transform:uppercase; letter-spacing:0.05em; color:#9FB3BA; margin-bottom:10px;" data-i18n="announcements">Clinic Announcements</h3>
+      <div id="tv-announcements" style="display:flex; flex-direction:column; gap:8px; font-size:15px;"></div>
+    </div>
+  </section>
+
+  <!-- Upcoming Tokens by Doctor -->
+  <section class="display-card">
+    <h2 style="font-size:16px; text-transform:uppercase; letter-spacing:0.06em; color:#9FB3BA; margin-bottom:16px;" data-i18n="upcoming_tokens">Upcoming Tokens</h2>
+    <div id="tv-doctors" style="display:flex; flex-direction:column; gap:14px;"></div>
+  </section>
+</main>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  function updateClock() {
+    document.getElementById("tv-clock").textContent = new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" });
+  }
+  setInterval(updateClock, 1000);
+  updateClock();
+
+  async function refreshDisplay() {
+    const data = await QS.apiFetch("/api/display");
+    document.getElementById("tv-crowd").textContent = `Crowd: ${data.crowd.level} (${data.crowd.active_waiting} waiting)`;
+
+    const nowEl = document.getElementById("tv-now-serving");
+    if (!data.now_serving.length) {
+      nowEl.innerHTML = `<div style="padding:20px; background:#142228; border-radius:6px; color:#9FB3BA;">No active consultations right now.</div>`;
+    } else {
+      nowEl.innerHTML = data.now_serving.map(item => `
+        <div style="background:#142228; border:1px solid #2C434C; border-left:5px solid ${item.status === 'Called' ? '#B98536' : '#39765A'}; border-radius:6px; padding:16px; display:flex; justify-content:space-between; align-items:center;">
+          <div>
+            <div class="display-token-lg">${QS.escapeHtml(item.token_number)}</div>
+            <div style="font-size:15px; color:#D2E0E3;">${QS.escapeHtml(item.doctor_name)} · ${QS.escapeHtml(item.department)}</div>
+          </div>
+          <div style="text-align:right;">
+            <div style="font-size:20px; font-weight:700; color:#FFFFFF;">Room ${QS.escapeHtml(item.room_number)}</div>
+            <div style="font-size:13px; color:${item.status === 'Called' ? '#E5B567' : '#7BC49F'};">${QS.escapeHtml(item.status)}</div>
+          </div>
+        </div>
+      `).join("");
+    }
+
+    const docsEl = document.getElementById("tv-doctors");
+    docsEl.innerHTML = data.doctors.map(d => `
+      <div style="background:#142228; border:1px solid #2C434C; border-radius:6px; padding:14px;">
+        <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:10px;">
+          <div>
+            <span style="font-size:18px; font-weight:600; color:#FFFFFF;">${QS.escapeHtml(d.doctor_name)}</span>
+            <span style="font-size:13px; color:#9FB3BA; margin-left:8px;">${QS.escapeHtml(d.department)} · Room ${QS.escapeHtml(d.room_number)}</span>
+          </div>
+          <span class="badge ${QS.statusBadgeClass(d.status)}">${QS.escapeHtml(d.status)}${d.delay_minutes > 0 ? ` (+${d.delay_minutes}m)` : ''}</span>
+        </div>
+        <div style="display:flex; gap:10px; flex-wrap:wrap;">
+          ${d.upcoming_tokens.length ? d.upcoming_tokens.map(t => `
+            <div style="background:#1B2D34; border:1px solid #2C434C; border-radius:4px; padding:8px 12px; min-width:110px;">
+              <div class="tabular" style="font-size:22px; font-weight:700; color:#FFFFFF;">${QS.escapeHtml(t.token_number)}</div>
+              <div class="tabular" style="font-size:12px; color:#9FB3BA;">${QS.escapeHtml(t.estimated_wait_range)}</div>
+            </div>
+          `).join("") : `<div style="color:#9FB3BA; font-size:13px;">No tokens waiting</div>`}
+        </div>
+      </div>
+    `).join("");
+
+    const annEl = document.getElementById("tv-announcements");
+    annEl.innerHTML = data.announcements.length
+      ? data.announcements.map(a => `<div style="background:#142228; padding:10px 12px; border-radius:4px; color:#E4ECEE;"><strong>${QS.escapeHtml(a.title)}:</strong> ${QS.escapeHtml(a.message)}</div>`).join("")
+      : `<div style="color:#9FB3BA; font-size:13px;">No active announcements.</div>`;
+  }
+
+  QS.startSmartPolling(refreshDisplay, 5000);
+})();
+</script>
+{% endblock %}

@@ -1,0 +1,204 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ===============================================================
+    // Assumed Data Model (QueueSense Clinic Queue Management System)
+    // ===============================================================
+    //
+    // All mutations (token generation, priority assignment, status
+    // transitions, counters, consultations, audit_logs, user/doctor
+    // management) are performed server-side by the Flask backend via
+    // the Firebase Admin SDK (which bypasses Security Rules).
+    // Client-side direct writes are strictly denied across all collections.
+    //
+    // Collection: users/{uid}
+    // Fields:
+    //   - email: string (required, valid email)
+    //   - name: string (required)
+    //   - role: string (required, in ['admin', 'clinical_staff', 'staff'])
+    //   - title: string (optional)
+    //
+    // Collection: doctors/{doctorId}
+    // Fields:
+    //   - name: string (required)
+    //   - department: string (required)
+    //   - prefix: string (required)
+    //   - room_number: string (required)
+    //   - avg_duration_minutes: number (required)
+    //   - status: string (required, in ['Available', 'Consulting', 'On Break', 'Offline'])
+    //   - delay_minutes: number (optional)
+    //   - delay_reason: string (optional)
+    //   - break_until: timestamp/string (optional)
+    //   - current_token_id: string (optional)
+    //   - updated_at: timestamp (required)
+    //
+    // Collection: tokens/{tokenId}  [CONTAINS PII: patient_name, mobile]
+    // Fields:
+    //   - token_number: string (required)
+    //   - tracking_id: string (required)
+    //   - patient_name: string (required, PII)
+    //   - mobile: string (required, PII)
+    //   - doctor_id: string (required)
+    //   - department: string (required)
+    //   - visit_type: string (required)
+    //   - priority: string (required, in ['Urgent', 'High', 'Normal'])
+    //   - priority_rank: number (required)
+    //   - status: string (required)
+    //   - queue_date: string (required)
+    //   - queue_order: number (required)
+    //   - estimated_wait_minutes: number (required)
+    //   - created_at: timestamp (required)
+    //
+    // Collection: counters/{counterId}  [SERVER-ONLY]
+    // Fields:
+    //   - count: number (required)
+    //   - date: string (required)
+    //   - prefix: string (required)
+    //
+    // Collection: consultations/{consultId}
+    // Fields:
+    //   - doctor_id: string (required)
+    //   - department: string (required)
+    //   - token_number: string (required)
+    //   - consultation_type: string (required)
+    //   - priority: string (required)
+    //   - hour_of_day: number (required)
+    //   - day_of_week: number (required)
+    //   - estimated_wait_minutes: number (required)
+    //   - actual_wait_minutes: number (required)
+    //   - actual_duration_minutes: number (required)
+    //   - date: string (required)
+    //   - completed_at: timestamp (required)
+    //
+    // Collection: announcements/{annId}
+    // Fields:
+    //   - title: string (required)
+    //   - message: string (required)
+    //   - severity: string (required)
+    //   - active: bool (required)
+    //   - created_at: timestamp (required)
+    //
+    // Collection: settings/{settingId}
+    // Fields:
+    //   - clinic_name: string (required)
+    //   - grace_period_seconds: number (required)
+    //
+    // Collection: audit_logs/{logId}  [IMMUTABLE SERVER-ONLY WRITES]
+    // Fields:
+    //   - action: string (required)
+    //   - actor: string (required)
+    //   - details: map/string (optional)
+    //   - token_id: string (optional)
+    //   - doctor_id: string (optional)
+    //   - created_at: timestamp (required)
+    //
+    // ===============================================================
+
+    // ===============================================================
+    // Helper Functions
+    // ===============================================================
+
+    // Check if the request is from an authenticated Firebase Auth user
+    function isAuthenticated() {
+      return request.auth != null;
+    }
+
+    // Check if the authenticated user owns the document by UID
+    function isOwner(userId) {
+      return isAuthenticated() && request.auth.uid == userId;
+    }
+
+    // Check if the user has a profile document in /users/{uid}
+    function hasUserDoc() {
+      return isAuthenticated() &&
+        exists(/databases/$(database)/documents/users/$(request.auth.uid));
+    }
+
+    // Resolve user role from trusted custom claims first, falling back
+    // to the server-managed /users/{uid} document (clients cannot write /users).
+    function getUserRole() {
+      return ('role' in request.auth.token && request.auth.token.role is string)
+        ? request.auth.token.role
+        : (hasUserDoc() && 'role' in get(/databases/$(database)/documents/users/$(request.auth.uid)).data
+            ? get(/databases/$(database)/documents/users/$(request.auth.uid)).data.role
+            : '');
+    }
+
+    // Check if the authenticated user is an administrator
+    function isAdmin() {
+      return isAuthenticated() && getUserRole() == 'admin';
+    }
+
+    // Check if the authenticated user is authorized clinic staff or admin
+    function isStaffOrAdmin() {
+      return isAuthenticated() && getUserRole() in ['admin', 'clinical_staff', 'staff'];
+    }
+
+    // ===============================================================
+    // Default Deny Rule (Fail-Closed)
+    // ===============================================================
+    match /{document=**} {
+      allow read, write: if false;
+    }
+
+    // ===============================================================
+    // Collection Rules
+    // ===============================================================
+
+    // Users: only the signed-in user can read their own profile, or an admin.
+    // All writes are server-only via Firebase Admin SDK.
+    match /users/{uid} {
+      allow read: if isOwner(uid) || isAdmin();
+      allow write: if false;
+    }
+
+    // Doctors: non-PII operational status; readable only by authenticated staff/admin.
+    // All writes are server-only via Firebase Admin SDK.
+    match /doctors/{doctorId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false;
+    }
+
+    // Announcements: readable only by authenticated staff/admin.
+    // All writes are server-only via Firebase Admin SDK.
+    match /announcements/{annId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false;
+    }
+
+    // Tokens: contains patient PII (patient_name, mobile).
+    // Strictly restricted to authenticated staff/admin for reads; no client writes.
+    match /tokens/{tokenId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false;
+    }
+
+    // Counters: internal atomic counter documents used solely by the Flask backend.
+    // Completely locked down from all client access.
+    match /counters/{counterId} {
+      allow read, write: if false;
+    }
+
+    // Consultations: clinical analytics/wait-time records.
+    // Readable only by authenticated staff/admin; no client writes.
+    match /consultations/{consultId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false;
+    }
+
+    // Settings: clinic configuration.
+    // Readable only by authenticated staff/admin; no client writes.
+    match /settings/{settingId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false;
+    }
+
+    // Audit Logs: immutable compliance trail.
+    // Readable only by authenticated staff/admin; no client writes or deletes.
+    match /audit_logs/{logId} {
+      allow read: if isStaffOrAdmin();
+      allow write: if false;
+    }
+  }
+}

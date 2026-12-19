@@ -1,0 +1,510 @@
+{% extends "base.html" %}
+{% block title %}Staff Dashboard — {{ clinic_name }}{% endblock %}
+
+{% block head_extra %}
+<script src="https://unpkg.com/html5-qrcode"></script>
+{% endblock %}
+
+{% block content %}
+<div class="app-shell">
+  {% include "_staff_nav.html" %}
+
+  <div class="main-area">
+    <header class="topbar">
+      <div style="display:flex; align-items:center; gap:10px;">
+        <button id="mobile-menu-btn" type="button" class="btn btn-sm" style="display:none;" aria-label="Toggle Menu">
+          <i data-lucide="menu" style="width:16px;height:16px;"></i>
+        </button>
+        <span style="font-weight:600; color:var(--heading);">{{ clinic_name }}</span>
+        <span id="conn-badge" class="badge badge-success">Connected ({{ app_mode }})</span>
+        <span id="crowd-badge" class="badge badge-neutral">Crowd: --</span>
+      </div>
+      <div class="topbar-actions">
+        <select id="theme-selector" class="form-control" style="width:auto; padding:5px 8px; font-size:12px;" aria-label="Theme">
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+          <option value="spiderman">Spider-Man</option>
+        </select>
+        <span id="ml-badge" class="badge badge-info" title="Scikit-learn RandomForestRegressor">ML: --</span>
+        <button id="btn-scan-qr" type="button" class="btn btn-sm"><i data-lucide="qr-code" style="width:14px;height:14px;"></i> Scan QR</button>
+        <button id="btn-reg-modal" type="button" class="btn btn-sm btn-primary"><i data-lucide="plus" style="width:14px;height:14px;"></i> Register Patient</button>
+        {% if app_mode == 'demo' %}
+        <button id="btn-demo-reset" type="button" class="btn btn-sm">Reset Demo</button>
+        {% endif %}
+        <button id="btn-logout" type="button" class="btn btn-sm">Sign Out</button>
+      </div>
+    </header>
+
+    <main class="main-content">
+      <!-- Operational Metrics -->
+      <section class="metrics-grid">
+        <div class="metric-card">
+          <div class="metric-label">Patients Waiting</div>
+          <div id="m-waiting" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Currently Consulting</div>
+          <div id="m-consulting" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Avg Waiting Time</div>
+          <div id="m-avg-wait" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Completed Today</div>
+          <div id="m-completed" class="metric-value">--</div>
+        </div>
+        <div class="metric-card">
+          <div class="metric-label">Doctors Available</div>
+          <div id="m-docs" class="metric-value">--</div>
+        </div>
+      </section>
+
+      <!-- Current Consultation & Doctor Quick Controls -->
+      <div class="grid-main-side" style="margin-bottom:18px;">
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Doctor Queue Controls</h2>
+            <span id="last-updated" class="muted tabular">--</span>
+          </div>
+          <div id="doc-controls-list" style="display:flex; flex-direction:column; gap:10px;">
+            <div class="muted">Loading doctors...</div>
+          </div>
+        </section>
+
+        <section class="card">
+          <div class="card-header">
+            <h2 class="card-title">Recent Queue Activity</h2>
+            <span class="muted">Audit Log</span>
+          </div>
+          <div id="activity-feed" style="display:flex; flex-direction:column; gap:8px; max-height:270px; overflow-y:auto;">
+            <div class="muted">Loading activity...</div>
+          </div>
+        </section>
+      </div>
+
+      <!-- Live Queue Table -->
+      <section class="card" id="queue-section">
+        <div class="card-header" style="flex-wrap:wrap;">
+          <h2 class="card-title">Live Patient Queue</h2>
+          <div style="display:flex; gap:8px; flex-wrap:wrap; align-items:center;">
+            <input id="q-search" type="search" class="form-control" style="width:200px; padding:6px 10px;" placeholder="Search token or name...">
+            <select id="q-doc-filter" class="form-control" style="width:auto; padding:6px 10px;">
+              <option value="">All Doctors</option>
+            </select>
+            <select id="q-status-filter" class="form-control" style="width:auto; padding:6px 10px;">
+              <option value="active">Active Queue</option>
+              <option value="">All Statuses</option>
+              <option value="Waiting">Waiting</option>
+              <option value="Called">Called</option>
+              <option value="In Consultation">In Consultation</option>
+              <option value="Rejoin Requested">Rejoin Requested</option>
+              <option value="No Show">No Show</option>
+              <option value="Completed">Completed</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr>
+                <th>Token</th>
+                <th>Patient</th>
+                <th>Doctor</th>
+                <th>Type</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Est. Wait</th>
+                <th>Actions</th>
+              </tr>
+            </thead>
+            <tbody id="queue-tbody">
+              <tr><td colspan="8" class="muted">Loading queue...</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </section>
+    </main>
+  </div>
+</div>
+
+<!-- Register Patient Modal -->
+<div id="reg-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <h3 style="margin-bottom:12px;">Register Walk-in / Appointment</h3>
+    <form id="staff-reg-form">
+      <div class="form-group">
+        <label class="form-label">Patient Name</label>
+        <input id="sr-name" type="text" class="form-control" required>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Mobile (Optional)</label>
+        <input id="sr-mobile" type="tel" class="form-control">
+      </div>
+      <div class="form-group">
+        <label class="form-label">Doctor</label>
+        <select id="sr-doc" class="form-control" required></select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Visit Type</label>
+        <select id="sr-type" class="form-control">
+          <option value="Walk-in">Walk-in</option>
+          <option value="Appointment">Appointment</option>
+        </select>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn" onclick="document.getElementById('reg-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Register & Check In</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Priority Modal -->
+<div id="prio-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <h3 style="margin-bottom:12px;">Assign Priority (<span id="pm-token-label"></span>)</h3>
+    <form id="prio-form">
+      <input type="hidden" id="pm-token-id">
+      <div class="form-group">
+        <label class="form-label">Priority Level</label>
+        <select id="pm-priority" class="form-control">
+          <option value="Normal">Normal</option>
+          <option value="High">High</option>
+          <option value="Urgent">Urgent (Clinical Staff / Admin Only)</option>
+        </select>
+      </div>
+      <div class="form-group">
+        <label class="form-label">Reason (Required for Audit Log)</label>
+        <input id="pm-reason" type="text" class="form-control" required placeholder="e.g., Acute fever / Senior citizen">
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn" onclick="document.getElementById('prio-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Save Priority</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- Transfer Modal -->
+<div id="transfer-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <h3 style="margin-bottom:12px;">Transfer Patient (<span id="tm-token-label"></span>)</h3>
+    <form id="transfer-form">
+      <input type="hidden" id="tm-token-id">
+      <div class="form-group">
+        <label class="form-label">Target Doctor</label>
+        <select id="tm-doctor" class="form-control" required></select>
+      </div>
+      <div style="display:flex; justify-content:flex-end; gap:8px;">
+        <button type="button" class="btn" onclick="document.getElementById('transfer-modal').classList.remove('open')">Cancel</button>
+        <button type="submit" class="btn btn-primary">Confirm Transfer</button>
+      </div>
+    </form>
+  </div>
+</div>
+
+<!-- QR Scanner Modal -->
+<div id="qr-modal" class="modal-backdrop">
+  <div class="modal-box">
+    <h3 style="margin-bottom:10px;">Scan Patient QR or Enter Token</h3>
+    <div id="qr-reader" style="width:100%; margin-bottom:12px;"></div>
+    <div style="display:flex; gap:8px; margin-bottom:12px;">
+      <input id="qr-manual-code" type="text" class="form-control" placeholder="e.g., GEN-002 or tracking ID">
+      <button id="qr-manual-btn" type="button" class="btn btn-primary">Lookup</button>
+    </div>
+    <div id="qr-lookup-result" style="display:none; border-top:1px solid var(--border); padding-top:10px;"></div>
+    <div style="display:flex; justify-content:flex-end; margin-top:10px;">
+      <button id="qr-close-btn" type="button" class="btn">Close</button>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script>
+(function () {
+  let cachedDoctors = [];
+  let html5Qr = null;
+
+  if (window.innerWidth <= 960) {
+    const mb = document.getElementById("mobile-menu-btn");
+    mb.style.display = "inline-flex";
+    mb.addEventListener("click", () => document.getElementById("staff-sidebar").classList.toggle("open"));
+  }
+
+  async function loadDashboard() {
+    const docId = document.getElementById("q-doc-filter").value;
+    const status = document.getElementById("q-status-filter").value;
+    const q = document.getElementById("q-search").value;
+    const params = new URLSearchParams({ doctor_id: docId, status, q });
+
+    const data = await QS.apiFetch(`/api/staff/dashboard?${params.toString()}`);
+    cachedDoctors = data.doctors || [];
+    const docMap = Object.fromEntries(cachedDoctors.map(d => [d.id, d]));
+
+    // Metrics
+    document.getElementById("m-waiting").textContent = data.metrics.patients_waiting;
+    document.getElementById("m-consulting").textContent = data.metrics.currently_consulting;
+    document.getElementById("m-avg-wait").textContent = `${data.metrics.avg_waiting_time}m`;
+    document.getElementById("m-completed").textContent = data.metrics.completed_consultations;
+    document.getElementById("m-docs").textContent = `${data.metrics.doctors_available}/${data.metrics.total_doctors}`;
+
+    // Crowd & ML badges
+    const crowd = data.crowd;
+    const cb = document.getElementById("crowd-badge");
+    cb.textContent = `Crowd: ${crowd.level}`;
+    cb.className = "badge " + (crowd.level === "Busy" ? "badge-urgent" : crowd.level === "Moderate" ? "badge-warning" : "badge-success");
+
+    const ml = data.ml;
+    document.getElementById("ml-badge").textContent = ml.mae_minutes !== null
+      ? `ML: RF (MAE ${ml.mae_minutes}m, n=${ml.sample_count})`
+      : `ML: Fallback (n=${ml.sample_count})`;
+
+    document.getElementById("last-updated").textContent = "Updated " + QS.formatTime(data.server_time);
+
+    // Populate doctor selects
+    const filterSel = document.getElementById("q-doc-filter");
+    const prevFilter = filterSel.value;
+    filterSel.innerHTML = `<option value="">All Doctors</option>` + cachedDoctors.map(d => `<option value="${d.id}">${QS.escapeHtml(d.name)}</option>`).join("");
+    filterSel.value = prevFilter;
+
+    const srDoc = document.getElementById("sr-doc");
+    srDoc.innerHTML = cachedDoctors.map(d => `<option value="${d.id}">${QS.escapeHtml(d.name)} (${QS.escapeHtml(d.department)})</option>`).join("");
+
+    // Doctor controls
+    const docControls = document.getElementById("doc-controls-list");
+    docControls.innerHTML = cachedDoctors.map(d => {
+      const currentTok = data.tokens.find(t => t.id === d.current_token_id);
+      const isBreak = d.status === "On Break";
+      return `
+        <div style="border:1px solid var(--border); border-radius:var(--radius); padding:10px 12px; display:flex; justify-content:space-between; align-items:center; gap:10px; flex-wrap:wrap;">
+          <div>
+            <div style="font-weight:600; color:var(--heading);">${QS.escapeHtml(d.name)} <span class="muted">· ${QS.escapeHtml(d.department)} · Rm ${QS.escapeHtml(d.room_number)}</span></div>
+            <div class="muted">
+              <span class="badge ${QS.statusBadgeClass(d.status)}">${QS.escapeHtml(d.status)}</span>
+              ${d.delay_minutes > 0 ? `<span class="badge badge-warning">+${d.delay_minutes}m delay</span>` : ""}
+              ${currentTok ? ` · Consulting: <strong>${QS.escapeHtml(currentTok.token_number)}</strong>` : ""}
+            </div>
+          </div>
+          <div style="display:flex; gap:6px; flex-wrap:wrap;">
+            <button type="button" class="btn btn-sm btn-primary" onclick="staffAction('/api/staff/doctors/${d.id}/call-next')">Call Next</button>
+            <button type="button" class="btn btn-sm" onclick="addDelayPrompt('${d.id}', ${d.delay_minutes || 0})">Delay</button>
+            <button type="button" class="btn btn-sm" onclick="staffAction('/api/staff/doctors/${d.id}/break', {on_break: ${!isBreak}})">${isBreak ? 'End Break' : 'Break'}</button>
+          </div>
+        </div>
+      `;
+    }).join("");
+
+    // Activity feed
+    const feed = document.getElementById("activity-feed");
+    feed.innerHTML = (data.audit_logs || []).map(log => `
+      <div style="font-size:12px; border-bottom:1px solid var(--border); padding-bottom:6px;">
+        <div style="font-weight:600; color:var(--heading);">${QS.escapeHtml(log.action)} <span class="muted tabular" style="float:right;">${QS.formatTime(log.created_at)}</span></div>
+        <div class="muted">${QS.escapeHtml(log.details)}</div>
+      </div>
+    `).join("") || `<div class="muted">No recent activity.</div>`;
+
+    // Queue table
+    const tbody = document.getElementById("queue-tbody");
+    if (!data.tokens.length) {
+      tbody.innerHTML = `<tr><td colspan="8" class="muted" style="text-align:center; padding:20px;">No patients match the current filter.</td></tr>`;
+    } else {
+      tbody.innerHTML = data.tokens.map(t => {
+        const doc = docMap[t.doctor_id] || {};
+        return `
+          <tr>
+            <td class="tabular" style="font-weight:700; color:var(--heading);">${QS.escapeHtml(t.token_number)}</td>
+            <td>
+              <div style="font-weight:500;">${QS.escapeHtml(t.patient_name)}</div>
+              <div class="muted">${QS.escapeHtml(t.mobile || 'No phone')}</div>
+            </td>
+            <td>${QS.escapeHtml(doc.name || t.department)}</td>
+            <td>${QS.escapeHtml(t.visit_type)}</td>
+            <td><span class="badge ${QS.priorityBadgeClass(t.priority)}">${QS.escapeHtml(t.priority)}</span></td>
+            <td><span class="badge ${QS.statusBadgeClass(t.status)}">${QS.escapeHtml(t.status)}</span></td>
+            <td class="tabular">${QS.escapeHtml(t.estimated_wait_range || '--')}</td>
+            <td>
+              <div style="display:flex; gap:4px; flex-wrap:wrap;">
+                ${t.status === 'Registered' ? `<button class="btn btn-sm" onclick="staffAction('/api/staff/tokens/${t.id}/check-in')">Check In</button>` : ''}
+                ${['Waiting', 'Checked In'].includes(t.status) ? `<button class="btn btn-sm btn-primary" onclick="staffAction('/api/staff/tokens/${t.id}/call')">Call</button>` : ''}
+                ${t.status === 'Called' ? `<button class="btn btn-sm btn-success" onclick="staffAction('/api/staff/tokens/${t.id}/start')">Start</button>` : ''}
+                ${t.status === 'In Consultation' ? `<button class="btn btn-sm btn-success" onclick="staffAction('/api/staff/tokens/${t.id}/complete')">Complete</button>` : ''}
+                ${['Called', 'Waiting'].includes(t.status) ? `<button class="btn btn-sm btn-warning" onclick="confirmNoShow('${t.id}', '${QS.escapeHtml(t.token_number)}')">No Show</button>` : ''}
+                ${t.status === 'Rejoin Requested' ? `<button class="btn btn-sm btn-success" onclick="staffAction('/api/staff/tokens/${t.id}/approve-rejoin', {})">Approve Rejoin</button>` : ''}
+                ${['Registered', 'Checked In', 'Waiting'].includes(t.status) ? `<button class="btn btn-sm" onclick="openPriorityModal('${t.id}', '${QS.escapeHtml(t.token_number)}', '${t.priority}')">Priority</button>` : ''}
+                ${['Registered', 'Checked In', 'Waiting'].includes(t.status) ? `<button class="btn btn-sm" onclick="openTransferModal('${t.id}', '${QS.escapeHtml(t.token_number)}', '${t.doctor_id}')">Transfer</button>` : ''}
+              </div>
+            </td>
+          </tr>
+        `;
+      }).join("");
+    }
+  }
+
+  window.staffAction = async function (url, body = {}) {
+    try {
+      await QS.apiFetch(url, { method: "POST", body });
+      QS.showToast("Action completed.");
+      loadDashboard();
+    } catch (err) {
+      QS.showToast(err.message, true);
+    }
+  };
+
+  window.confirmNoShow = async function (tokenId, tokenNum) {
+    const ok = await QS.confirmAction("Mark No Show", `Mark ${tokenNum} as No Show and remove from active queue?`);
+    if (ok) staffAction(`/api/staff/tokens/${tokenId}/no-show`);
+  };
+
+  window.addDelayPrompt = async function (docId, currentDelay) {
+    const val = window.prompt("Enter delay in minutes (0 to clear):", String(currentDelay));
+    if (val === null) return;
+    const mins = parseInt(val, 10);
+    if (isNaN(mins) || mins < 0) return QS.showToast("Invalid delay minutes.", true);
+    const reason = mins > 0 ? (window.prompt("Reason for delay:", "Previous consultation extended") || "") : "Delay cleared";
+    staffAction(`/api/staff/doctors/${docId}/delay`, { delay_minutes: mins, reason });
+  };
+
+  window.openPriorityModal = function (tokenId, tokenNum, currentPrio) {
+    document.getElementById("pm-token-id").value = tokenId;
+    document.getElementById("pm-token-label").textContent = tokenNum;
+    document.getElementById("pm-priority").value = currentPrio;
+    document.getElementById("pm-reason").value = "";
+    document.getElementById("prio-modal").classList.add("open");
+  };
+
+  window.openTransferModal = function (tokenId, tokenNum, currentDocId) {
+    document.getElementById("tm-token-id").value = tokenId;
+    document.getElementById("tm-token-label").textContent = tokenNum;
+    const sel = document.getElementById("tm-doctor");
+    sel.innerHTML = cachedDoctors
+      .filter(d => d.id !== currentDocId && d.status !== "Offline")
+      .map(d => `<option value="${d.id}">${QS.escapeHtml(d.name)} (${QS.escapeHtml(d.department)})</option>`)
+      .join("");
+    document.getElementById("transfer-modal").classList.add("open");
+  };
+
+  document.getElementById("prio-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const tid = document.getElementById("pm-token-id").value;
+    try {
+      await QS.apiFetch(`/api/staff/tokens/${tid}/priority`, {
+        method: "POST",
+        body: {
+          priority: document.getElementById("pm-priority").value,
+          reason: document.getElementById("pm-reason").value,
+        },
+      });
+      document.getElementById("prio-modal").classList.remove("open");
+      QS.showToast("Priority updated.");
+      loadDashboard();
+    } catch (err) { QS.showToast(err.message, true); }
+  });
+
+  document.getElementById("transfer-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    const tid = document.getElementById("tm-token-id").value;
+    try {
+      await QS.apiFetch(`/api/staff/tokens/${tid}/transfer`, {
+        method: "POST",
+        body: { target_doctor_id: document.getElementById("tm-doctor").value },
+      });
+      document.getElementById("transfer-modal").classList.remove("open");
+      QS.showToast("Patient transferred and queues recalculated.");
+      loadDashboard();
+    } catch (err) { QS.showToast(err.message, true); }
+  });
+
+  document.getElementById("btn-reg-modal").addEventListener("click", () => {
+    document.getElementById("reg-modal").classList.add("open");
+  });
+
+  document.getElementById("staff-reg-form").addEventListener("submit", async (e) => {
+    e.preventDefault();
+    try {
+      const res = await QS.apiFetch("/api/staff/tokens/register", {
+        method: "POST",
+        body: {
+          patient_name: document.getElementById("sr-name").value,
+          mobile: document.getElementById("sr-mobile").value,
+          doctor_id: document.getElementById("sr-doc").value,
+          visit_type: document.getElementById("sr-type").value,
+          auto_checkin: true,
+        },
+      });
+      document.getElementById("reg-modal").classList.remove("open");
+      document.getElementById("staff-reg-form").reset();
+      QS.showToast(`Registered & checked in ${res.token.token_number}`);
+      loadDashboard();
+    } catch (err) { QS.showToast(err.message, true); }
+  });
+
+  // QR Scanner
+  async function lookupQrCode(code) {
+    const resBox = document.getElementById("qr-lookup-result");
+    try {
+      const data = await QS.apiFetch(`/api/staff/tokens/lookup?code=${encodeURIComponent(code)}`);
+      const t = data.token;
+      resBox.style.display = "block";
+      resBox.innerHTML = `
+        <div style="margin-bottom:8px;"><strong>${QS.escapeHtml(t.token_number)}</strong> — ${QS.escapeHtml(t.patient_name)} (${QS.escapeHtml(t.status)})</div>
+        ${t.status === 'Registered' ? `<button type="button" class="btn btn-sm btn-primary" onclick="staffAction('/api/staff/tokens/${t.id}/check-in')">Confirm Arrival (Check In)</button>` : ''}
+      `;
+    } catch (err) {
+      resBox.style.display = "block";
+      resBox.innerHTML = `<div style="color:var(--urgent);">${QS.escapeHtml(err.message)}</div>`;
+    }
+  }
+
+  document.getElementById("btn-scan-qr").addEventListener("click", () => {
+    document.getElementById("qr-modal").classList.add("open");
+    document.getElementById("qr-lookup-result").style.display = "none";
+    if (window.Html5Qrcode) {
+      html5Qr = new Html5Qrcode("qr-reader");
+      html5Qr.start(
+        { facingMode: "environment" },
+        { fps: 10, qrbox: 200 },
+        (decodedText) => {
+          lookupQrCode(decodedText);
+          html5Qr.stop().catch(() => {});
+        },
+        () => {}
+      ).catch(() => {});
+    }
+  });
+
+  document.getElementById("qr-close-btn").addEventListener("click", () => {
+    document.getElementById("qr-modal").classList.remove("open");
+    if (html5Qr) html5Qr.stop().catch(() => {});
+  });
+
+  document.getElementById("qr-manual-btn").addEventListener("click", () => {
+    lookupQrCode(document.getElementById("qr-manual-code").value);
+  });
+
+  const resetBtn = document.getElementById("btn-demo-reset");
+  if (resetBtn) {
+    resetBtn.addEventListener("click", async () => {
+      const ok = await QS.confirmAction("Reset Demo Data", "Reset all demo tokens, doctors, and synthetic consultations to initial state?");
+      if (!ok) return;
+      await QS.apiFetch("/api/staff/demo/reset", { method: "POST" });
+      QS.showToast("Demo data reset.");
+      loadDashboard();
+    });
+  }
+
+  document.getElementById("btn-logout").addEventListener("click", async () => {
+    await QS.apiFetch("/api/auth/logout", { method: "POST" });
+    window.location.href = "/login";
+  });
+
+  ["q-doc-filter", "q-status-filter"].forEach(id => document.getElementById(id).addEventListener("change", loadDashboard));
+  document.getElementById("q-search").addEventListener("input", loadDashboard);
+
+  QS.startSmartPolling(loadDashboard, 5000);
+})();
+</script>
+{% endblock %}
