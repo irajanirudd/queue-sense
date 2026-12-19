@@ -31,7 +31,7 @@ from predictor import WaitTimePredictor
 from queue_manager import QueueError, QueueManager
 from seed_demo import seed_demo_data
 
-load_dotenv()
+load_dotenv(override=True)
 
 
 def create_app(test_config=None, server_role="all"):

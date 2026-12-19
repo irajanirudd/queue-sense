@@ -677,13 +677,14 @@ tr:last-child td {
 }
 
 .toast {
-  background: var(--heading);
+  background: #1B252C;
   color: #FFFFFF;
   padding: 10px 14px;
   border-radius: var(--radius);
   font-size: 13px;
   min-width: 240px;
   max-width: 360px;
+  border: 1px solid #2E3D47;
   border-left: 4px solid var(--success);
 }
 
